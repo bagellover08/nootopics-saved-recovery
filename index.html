@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-2zzTbSsBLQ+dOuOEq0emcfAa4Lp5xopRtwdp7MIjegw='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Recover Saved · NooTopics Neuroscience Library</title>
+<style>
+:root { color-scheme:light dark; --paper:#f2edd7; --ink:#2b241c; --muted:#5c5144; --accent:#755139; --rule:#c7b8a1; }
+@media (prefers-color-scheme:dark) {
+  :root { --paper:#231d17; --ink:#f2edd7; --muted:#cfc4ae; --accent:#e5b48a; --rule:#665748; }
+}
+* { box-sizing:border-box; }
+body { margin:0 auto; max-width:41rem; padding:clamp(1.2rem,6vw,4rem) 1.3rem 2rem; background:var(--paper); color:var(--ink); font:1.125rem/1.55 Georgia,serif; }
+header, footer, button, #status { font:0.95rem/1.5 system-ui,sans-serif; }
+header, footer { color:var(--muted); }
+header { padding-bottom:1rem; border-bottom:1px solid var(--rule); font-weight:600; }
+h1 { margin:1.7rem 0 0.75rem; font-size:clamp(2rem,6vw,3rem); line-height:1.08; font-weight:500; letter-spacing:-0.035em; }
+p { margin:0.5rem 0 1rem; }
+ol { padding:0; list-style:none; counter-reset:step; margin:1.7rem 0; }
+li { position:relative; padding-left:2rem; counter-increment:step; margin-bottom:1.45rem; }
+li::before { content:counter(step) "."; position:absolute; left:0; color:var(--accent); font-style:italic; }
+button { min-height:2.8rem; border:1px solid var(--accent); border-radius:5px; cursor:pointer; font-weight:600; padding:0.6rem 1rem; background:var(--accent); color:var(--paper); }
+button:disabled { opacity:0.65; cursor:default; }
+a { color:var(--accent); text-underline-offset:0.18em; }
+button:hover:enabled, a:hover { text-decoration:underline; text-decoration-thickness:2px; text-underline-offset:0.2em; }
+:focus-visible { outline:2px solid var(--accent); outline-offset:4px; }
+#status:not(:empty) { margin-top:0.75rem; padding-left:0.85rem; border-left:3px solid var(--accent); }
+footer { border-top:1px solid var(--rule); padding-top:1rem; }
+</style>
+</head>
+<body>
+<header>NooTopics Neuroscience Library</header>
+<main>
+<h1>Recover your saved items</h1>
+<p>The library moved to nootopicslibrary.com. Your notes and bookmarks stayed in the browser you used on GitHub Pages.</p>
+<ol role="list">
+<li>
+<p>Use the same device, browser and profile where you saved your items. Close any old library tabs after saving your edits.</p>
+<button type="button" id="download" disabled>Download previous backup</button>
+<noscript><p>Enable JavaScript to check this browser for your backup.</p></noscript>
+<div id="status" role="status" aria-live="polite"></div>
+</li>
+<li><a href="https://nootopicslibrary.com/#view=saved" rel="noreferrer">Open Saved on the new site</a>. Choose <strong>Import</strong>, select the downloaded JSON file, review the changes and choose <strong>Merge backup</strong>.</li>
+</ol>
+<p>Check a note and a collection. Keep the backup if the new site already had a different note for the same item.</p>
+</main>
+<footer>The button reads only this browser’s old library data. Nothing is uploaded or erased. Keep your backup private.</footer>
+<script>
+'use strict';
+const button = document.getElementById('download');
+const statusLine = document.getElementById('status');
+const oldSite = 'https://bagellover08.github.io/nootopics-saved-recovery/';
+if (window.top === window.self && [oldSite, oldSite + 'index.html'].includes(location.origin + location.pathname)) {
+  button.disabled = false;
+} else {
+  statusLine.textContent = 'Open this page directly at ' + oldSite + ' in the browser you used before the move.';
+}
+
+function snapshot() {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open('nootopics.reading.v2');
+    let missing = false;
+    // Abort creation if the reader never saved a v2 snapshot in this profile.
+    open.onupgradeneeded = () => { missing = true; open.transaction.abort(); };
+    open.onerror = () => missing ? resolve(undefined) : reject(open.error);
+    open.onblocked = () => reject(Error());
+    open.onsuccess = () => {
+      const db = open.result;
+      try {
+        const tx = db.transaction('snapshots', 'readonly');
+        const request = tx.objectStore('snapshots').get('reader');
+        tx.oncomplete = () => resolve(request.result);
+        tx.onabort = () => reject(tx.error);
+      } catch (error) { reject(error); }
+      finally { db.close(); }
+    };
+  });
+}
+
+function download(text, name) {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([text], {type:'application/json'}));
+  link.download = name + '.json';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+}
+
+button.addEventListener('click', async () => {
+  button.disabled = true;
+  statusLine.textContent = 'Checking this browser…';
+  try {
+    let text = await snapshot();
+    let legacy = false;
+    if (text === undefined) text = localStorage.getItem('nt.nootopics.reading.v1');
+    if (text === null) {
+      text = localStorage.getItem('nt.saved');
+      legacy = true;
+    }
+    const empty = 'No saved items found here. Try the device and browser profile you used on the old site, or import an earlier backup. Cleared browser data cannot be recovered here.';
+    if (text === null) { statusLine.textContent = empty; return; }
+    if (typeof text !== 'string') throw Error();
+    try {
+      let data = JSON.parse(text);
+      if (legacy) {
+        if (!Array.isArray(data) || !data.every(url => typeof url === 'string' && /^https:\/\/\S+$/.test(url))) throw Error();
+        data = {format:'nootopics-saved', version:1, collections:[],
+          papers:[...new Set(data)].map(url => ({url, note:'', collections:[]}))};
+        text = JSON.stringify(data);
+      }
+      const rows = data.version === 1 ? data.papers : data.version === 2 ? data.items : null;
+      if (data.format !== 'nootopics-saved' || !Array.isArray(rows) || !Array.isArray(data.collections)) throw Error();
+      if (!rows.length && !data.collections.length) { statusLine.textContent = empty; return; }
+    } catch {
+      download(text, 'nootopics-original');
+      statusLine.textContent = 'This data has an unexpected format. Keep the original file private. It may not import correctly.';
+      return;
+    }
+    download(text, 'nootopics-saved');
+    statusLine.textContent = 'Check your downloads for the JSON backup, then continue to step 2.';
+  } catch {
+    statusLine.textContent = 'Could not access your saved items. Allow storage for this site, close other library tabs and try again. Do not clear your browser data.';
+  } finally { button.disabled = false; }
+});
+</script>
+</body>
+</html>
